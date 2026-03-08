@@ -3350,6 +3350,7 @@ GameObject:
   - component: {fileID: 27210965}
   - component: {fileID: 27210967}
   - component: {fileID: 27210969}
+  - component: {fileID: 27210971}
   m_Layer: 0
   m_Name: GameplaySystems
   m_TagString: Untagged
@@ -3447,6 +3448,28 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VanPursuit.Gameplay.AntialiasingController
   msaaLevel: 8
   applyOnStart: 1
+--- !u!114 &27210971
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 27210964}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d19739deeb8bf4f0da814d0a723a3e80, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VanPursuit.Gameplay.RoleInputRouter
+  localRole: 0
+  percyVehicle: {fileID: 0}
+  tangoVehicle: {fileID: 0}
+  bravoVehicle: {fileID: 0}
+  banditThrowController: {fileID: 0}
+  gadgetCooldown: {fileID: 0}
+  tvOsDirectVehicle: {fileID: 0}
+  udpControllerReceiver: {fileID: 0}
+  udpPhoneVehicle: {fileID: 0}
+  showDebugOverlay: 1
 --- !u!21 &27855143
 Material:
   serializedVersion: 8

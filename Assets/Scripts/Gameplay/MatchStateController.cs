@@ -183,7 +183,13 @@ namespace VanPursuit.Gameplay
                 bravoVehicle,
                 FindFirstObjectByType<BanditThrowController>(),
                 FindFirstObjectByType<GadgetCooldown>(),
-                tvOsDirect);
+                tvOsDirect,
+                bravoVehicle); // telefon (UDP) steruje Bravo
+            var udpReceiver = FindFirstObjectByType<UdpControllerReceiver>();
+            if (udpReceiver != null)
+            {
+                router.SetUdpControllerReceiver(udpReceiver);
+            }
             router.SetLocalRole(resolvedRole);
         }
 

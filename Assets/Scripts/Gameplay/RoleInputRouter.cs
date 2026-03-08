@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -19,14 +21,21 @@ namespace VanPursuit.Gameplay
         [SerializeField] private GadgetCooldown gadgetCooldown;
 
         [Header("tvOS Direct Control")]
-        [Tooltip("Pojazd sterowany bezpośrednio przez pilota tvOS gdy brak roli z lobby")]
+        [Tooltip("Pojazd sterowany bezposrednio przez pilota tvOS gdy brak roli z lobby")]
         [SerializeField] private VehicleController tvOsDirectVehicle;
+        [Tooltip("Opcjonalnie: gdy podlaczony, sterowanie z telefonu (UDP) ma pierwszenstwo nad pilotem")]
+        [SerializeField] private UdpControllerReceiver udpControllerReceiver;
+        [Tooltip("Pojazd sterowany z telefonu (UDP). Przypisz np. Bravo – gdy ustawione, telefon steruje tylko tym pojazdem.")]
+        [SerializeField] private VehicleController udpPhoneVehicle;
 
         [Header("Debug")]
         [SerializeField] private bool showDebugOverlay = true;
 
         private float _lastSteerInput;
         private Text _debugText;
+        private string _cachedLocalIp = "";
+        private float _lastIpRefreshTime = -1f;
+        private const float IpRefreshInterval = 2f;
 
         private void Awake()
         {
@@ -49,23 +58,24 @@ namespace VanPursuit.Gameplay
             bool isTvOs = Application.platform == RuntimePlatform.tvOS;
             bool isEditor = Application.isEditor;
 
-            if (localRole == CharacterRole.None && !isTvOs && !isEditor)
-            {
-                return;
-            }
+            // UDP dziala na kazdej platformie – sprawdz niezaleznie od roli
+            bool useUdp = udpControllerReceiver != null && udpControllerReceiver.IsConnected;
 
+            // Wejscie z pilota / klawiatury
             float steer = ReadSteer();
             bool jumpPressed = ReadJump();
             bool throwPressed = ReadThrow();
             bool gadgetPressed = ReadGadget();
-
             _lastSteerInput = steer;
 
-            // Na tvOS bez roli z lobby – steruj pojazdem ustawionym bezpośrednio.
-            if (localRole == CharacterRole.None && Application.platform == RuntimePlatform.tvOS)
+            // Sterowanie pilotowe (rola z lobby lub tryb bezposredni tvOS/editor)
+            if (localRole == CharacterRole.None)
             {
-                tvOsDirectVehicle?.SetSteerInput(steer);
-                if (jumpPressed) tvOsDirectVehicle?.TryJump();
+                if (isTvOs || isEditor)
+                {
+                    tvOsDirectVehicle?.SetSteerInput(steer);
+                    if (jumpPressed) tvOsDirectVehicle?.TryJump();
+                }
             }
             else
             {
@@ -92,6 +102,14 @@ namespace VanPursuit.Gameplay
                 }
             }
 
+            // UDP phone vehicle – ZAWSZE NA KONCU, zeby nadpisac sterowanie pilotowe dla telefonu.
+            // Nie zalezne od platformy ani roli – jesli pakiety przychodza, telefon steruje.
+            if (useUdp && udpPhoneVehicle != null)
+            {
+                udpPhoneVehicle.SetSteerInput(udpControllerReceiver.Steer);
+                if (udpControllerReceiver.JumpTriggered) udpPhoneVehicle.TryJump();
+            }
+
             RefreshDebugOverlay();
         }
 
@@ -99,23 +117,32 @@ namespace VanPursuit.Gameplay
 
         public void SetLocalRole(CharacterRole role) => localRole = role;
 
+        public void SetUdpControllerReceiver(UdpControllerReceiver receiver)
+        {
+            udpControllerReceiver = receiver;
+        }
+
         public void Configure(
             VehicleController percy,
             VehicleController tango,
             VehicleController bravo,
             BanditThrowController banditThrow,
             GadgetCooldown gadget,
-            VehicleController tvOsDirect = null)
+            VehicleController tvOsDirect = null,
+            VehicleController udpPhone = null)
         {
             percyVehicle = percy;
             tangoVehicle = tango;
             bravoVehicle = bravo;
             banditThrowController = banditThrow;
             gadgetCooldown = gadget;
-            // Jeśli nie ustawiono ręcznie w inspektorze, użyj przekazanego (domyślnie tango).
             if (tvOsDirectVehicle == null)
             {
                 tvOsDirectVehicle = tvOsDirect ?? tango;
+            }
+            if (udpPhoneVehicle == null && udpPhone != null)
+            {
+                udpPhoneVehicle = udpPhone;
             }
         }
 
@@ -123,7 +150,6 @@ namespace VanPursuit.Gameplay
 
         private float ReadSteer()
         {
-            // Check every connected gamepad (Apple TV remote registers as one).
             foreach (var gp in Gamepad.all)
             {
                 float dpad = gp.dpad.x.ReadValue();
@@ -135,13 +161,8 @@ namespace VanPursuit.Gameplay
                 }
             }
 
-            // Keyboard fallback for editor.
             var kb = Keyboard.current;
-            if (kb == null)
-            {
-                return 0f;
-            }
-
+            if (kb == null) return 0f;
             if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) return -1f;
             if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) return 1f;
             return 0f;
@@ -153,7 +174,6 @@ namespace VanPursuit.Gameplay
             {
                 if (gp.dpad.up.wasPressedThisFrame) return true;
             }
-
             return Keyboard.current != null && Keyboard.current.upArrowKey.wasPressedThisFrame;
         }
 
@@ -163,7 +183,6 @@ namespace VanPursuit.Gameplay
             {
                 if (gp.buttonNorth.wasPressedThisFrame) return true;
             }
-
             return Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame;
         }
 
@@ -173,7 +192,6 @@ namespace VanPursuit.Gameplay
             {
                 if (gp.buttonWest.wasPressedThisFrame) return true;
             }
-
             return Keyboard.current != null && Keyboard.current.leftShiftKey.wasPressedThisFrame;
         }
 
@@ -219,9 +237,12 @@ namespace VanPursuit.Gameplay
 
         private void RefreshDebugOverlay()
         {
-            if (_debugText == null)
+            if (_debugText == null) return;
+
+            if (Time.unscaledTime - _lastIpRefreshTime >= IpRefreshInterval)
             {
-                return;
+                _cachedLocalIp = GetLocalIpAddresses();
+                _lastIpRefreshTime = Time.unscaledTime;
             }
 
             var sb = new StringBuilder();
@@ -229,6 +250,21 @@ namespace VanPursuit.Gameplay
             sb.AppendLine($"Role: {localRole}   Steer: {_lastSteerInput:0.000}");
             string directName = tvOsDirectVehicle != null ? tvOsDirectVehicle.name : "null";
             sb.AppendLine($"tvOS direct vehicle: {directName}");
+
+            if (udpControllerReceiver == null)
+            {
+                sb.AppendLine("UDP: BRAK UdpControllerReceiver w scenie!");
+                sb.AppendLine($"Lacze z telefonu: {_cachedLocalIp}:8888");
+            }
+            else
+            {
+                bool listening = udpControllerReceiver.IsListening;
+                int packets = udpControllerReceiver.PacketsReceivedTotal;
+                bool udpOn = udpControllerReceiver.IsConnected;
+                string vehicleName = udpPhoneVehicle != null ? udpPhoneVehicle.name : "BRAK pojazdu!";
+                sb.AppendLine($"UDP: listening={(listening ? "OK" : "NIE")}  pakiety={packets}  phone={(udpOn ? "CONNECTED" : "OFF")}  pojazd={vehicleName}");
+                sb.AppendLine($"Lacze z telefonu: {_cachedLocalIp}:{udpControllerReceiver.ListenPort}");
+            }
             sb.AppendLine();
 
             sb.AppendLine($"InputSystem devices ({InputSystem.devices.Count}):");
@@ -248,8 +284,7 @@ namespace VanPursuit.Gameplay
                 sb.AppendLine($"  {gp.displayName}");
                 sb.AppendLine($"    dpad   x={dx:0.00} y={dy:0.00}");
                 sb.AppendLine($"    lstick x={sx:0.00} y={sy:0.00}");
-                sb.AppendLine($"    S={gp.buttonSouth.isPressed} N={gp.buttonNorth.isPressed} " +
-                              $"E={gp.buttonEast.isPressed} W={gp.buttonWest.isPressed}");
+                sb.AppendLine($"    S={gp.buttonSouth.isPressed} N={gp.buttonNorth.isPressed} E={gp.buttonEast.isPressed} W={gp.buttonWest.isPressed}");
             }
 
 #if UNITY_TVOS
@@ -258,6 +293,35 @@ namespace VanPursuit.Gameplay
 #endif
 
             _debugText.text = sb.ToString();
+        }
+
+        private static string GetLocalIpAddresses()
+        {
+            try
+            {
+                var host = Dns.GetHostEntry(Dns.GetHostName());
+                foreach (var addr in host.AddressList)
+                {
+                    if (addr.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(addr))
+                    {
+                        return addr.ToString();
+                    }
+                }
+            }
+            catch { /* ignore */ }
+
+            try
+            {
+                using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0))
+                {
+                    socket.Connect(IPAddress.Parse("8.8.8.8"), 65530);
+                    var endPoint = socket.LocalEndPoint as IPEndPoint;
+                    if (endPoint != null) return endPoint.Address.ToString();
+                }
+            }
+            catch { /* ignore */ }
+
+            return "?";
         }
     }
 }
