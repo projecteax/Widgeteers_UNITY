@@ -250,6 +250,8 @@ namespace VanPursuit.EditorTools
 
             SetPrivateField(hud, "matchState", match);
 
+            CreateGlobalVolumeWithDof();
+
             EditorSceneManager.SaveScene(scene, $"{ScenesDir}/Gameplay.unity");
         }
 
@@ -328,6 +330,18 @@ namespace VanPursuit.EditorTools
             {
                 Object.DestroyImmediate(globalVolume);
             }
+        }
+
+        private static void CreateGlobalVolumeWithDof()
+        {
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Settings/DefaultVolumeProfile.asset");
+            if (profile == null) return;
+
+            var volumeGo = new GameObject("Global Volume");
+            var volume = volumeGo.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.priority = 0f;
+            volume.profile = profile;
         }
 
         private static void EnsureTmpEssentialsImported()
