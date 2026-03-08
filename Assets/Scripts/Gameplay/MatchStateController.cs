@@ -47,7 +47,15 @@ namespace VanPursuit.Gameplay
                 aiFillController.SyncFromLobby(LobbyCoordinator.Instance.Players);
             }
 
+            EnsureUdpControllerReceiver();
             EnsureRoleInputRouter();
+        }
+
+        private void EnsureUdpControllerReceiver()
+        {
+            if (FindFirstObjectByType<UdpControllerReceiver>() != null)
+                return;
+            gameObject.AddComponent<UdpControllerReceiver>();
         }
 
         private void Update()
