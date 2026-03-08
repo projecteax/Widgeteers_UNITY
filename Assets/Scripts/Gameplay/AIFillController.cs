@@ -33,6 +33,11 @@ namespace VanPursuit.Gameplay
             }
         }
 
+        public void MarkAsHuman(CharacterRole role)
+        {
+            _humanRoles.Add(role);
+        }
+
         private void Start()
         {
             PickPercyLaneTarget();

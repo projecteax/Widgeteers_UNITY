@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using Unity.Netcode;
 using UnityEngine;
 using VanPursuit.Lobby;
 
@@ -45,6 +46,8 @@ namespace VanPursuit.Gameplay
             {
                 aiFillController.SyncFromLobby(LobbyCoordinator.Instance.Players);
             }
+
+            EnsureRoleInputRouter();
         }
 
         private void Update()
@@ -150,6 +153,57 @@ namespace VanPursuit.Gameplay
             }
 
             return Mathf.Max(0f, front.position.z - rear.position.z);
+        }
+
+        private void EnsureRoleInputRouter()
+        {
+            RoleInputRouter router = FindFirstObjectByType<RoleInputRouter>();
+            if (router == null)
+            {
+                router = gameObject.AddComponent<RoleInputRouter>();
+            }
+
+            CharacterRole resolvedRole = ResolveLocalRole();
+
+            // Na tvOS bez roli z lobby – pilot steruje bezpośrednio tangoVehicle.
+            // Poinformuj AI, że Tango jest kontrolowany przez człowieka.
+            VehicleController tvOsDirect = null;
+            if (resolvedRole == CharacterRole.None && Application.platform == RuntimePlatform.tvOS)
+            {
+                tvOsDirect = tangoVehicle;
+                if (aiFillController != null)
+                {
+                    aiFillController.MarkAsHuman(CharacterRole.Tango);
+                }
+            }
+
+            router.Configure(
+                vanVehicle,
+                tangoVehicle,
+                bravoVehicle,
+                FindFirstObjectByType<BanditThrowController>(),
+                FindFirstObjectByType<GadgetCooldown>(),
+                tvOsDirect);
+            router.SetLocalRole(resolvedRole);
+        }
+
+        private CharacterRole ResolveLocalRole()
+        {
+            if (LobbyCoordinator.Instance == null || NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
+            {
+                return CharacterRole.None;
+            }
+
+            ulong localClientId = NetworkManager.Singleton.LocalClientId;
+            foreach (var player in LobbyCoordinator.Instance.Players)
+            {
+                if (!player.IsAi && player.ClientId == localClientId)
+                {
+                    return player.Role;
+                }
+            }
+
+            return CharacterRole.None;
         }
     }
 }
